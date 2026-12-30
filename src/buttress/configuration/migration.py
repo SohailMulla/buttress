@@ -114,7 +114,15 @@ def migrate_import_linter_ini(ini_content: str) -> dict[str, Any]:
             if "containers" in sec:
                 c_dict["containers"] = _parse_ini_list(sec["containers"])
             if "optional_layers" in sec:
-                c_dict["optional_layers"] = _parse_ini_list(sec["optional_layers"])
+                merged_optional = list(
+                    dict.fromkeys(
+                        [
+                            *c_dict.get("optional_layers", []),
+                            *_parse_ini_list(sec["optional_layers"]),
+                        ]
+                    )
+                )
+                c_dict["optional_layers"] = merged_optional
             if "exhaustive" in sec:
                 c_dict["exhaustive"] = sec.getboolean("exhaustive")
             if "exhaustive_ignores" in sec:

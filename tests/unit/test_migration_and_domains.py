@@ -123,6 +123,25 @@ closed = True
     assert layers_c["closed"] is True
 
 
+def test_migrate_import_linter_ini_merges_parenthesized_and_explicit_optional_layers() -> None:
+    ini_content = """[importlinter]
+root_package = myapp
+
+[importlinter:contract:layers-rule]
+name = Tiers
+type = layers
+layers =
+    (myapp.web)
+    (myapp.opt)
+    myapp.domain
+optional_layers =
+    myapp.opt
+    myapp.extra
+"""
+    layers_c = migrate_import_linter_ini(ini_content)["contracts"][0]
+    assert layers_c["optional_layers"] == ["myapp.web", "myapp.opt", "myapp.extra"]
+
+
 def test_migrate_import_linter_ini_maps_acyclic_siblings_ancestors_and_depth() -> None:
     ini_content = """[importlinter]
 root_packages =
