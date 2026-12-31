@@ -1,0 +1,14 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Contributing Guidelines
+    url: https://github.com/v3ravani/buttress/blob/main/CONTRIBUTING.md
+    about: Development setup, verification workflow, AI contribution rules, and WOCS 2026 guidelines.
+  - name: Documentation
+    url: https://github.com/v3ravani/buttress/tree/main/docs
+    about: CLI reference, contracts guide, remediation pipeline, configuration, and security docs.
+  - name: GitHub Discussions
+    url: https://github.com/v3ravani/buttress/discussions
+    about: Ask questions, share ideas, or discuss usage before opening an issue.
+  - name: Winter of Code Social (WOCS) 2026
+    url: https://woc.codesocial.tech
+    about: Official registration and program portal for WOCS 2026 contributors.

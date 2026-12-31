@@ -145,6 +145,16 @@ def test_cli_fix_commands(repo_with_violation: Path):
     assert "Rollback successful" in res.output
 
 
+def test_cli_fix_list_all_applies(repo_with_violation: Path):
+    runner = CliRunner()
+    res = runner.invoke(cli, ["--root", str(repo_with_violation), "fix", "--list", "--all", "-y"])
+    assert res.exit_code == 0, f"STDOUT: {res.output}\nEXC: {res.exception}"
+    assert "Architectural Remediation Inventory" in res.output
+    assert "Transaction applied" in res.output
+    service_src = (repo_with_violation / "src" / "pkg" / "service.py").read_text(encoding="utf-8")
+    assert "forbidden_module" not in service_src
+
+
 def test_rest_api_remediations_return_422_on_strict_unresolved_import(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -235,3 +245,116 @@ def test_rest_api_remediation_preview_missing_finding_returns_404(repo_with_viol
     assert res.status_code == 404
     payload = json.loads(res.body.decode("utf-8"))
     assert payload["error"]["code"] == "NOT_FOUND"
+
+
+def test_cli_apply_yes_skips_unsafe_proposals(repo_with_violation: Path):
+    runner = CliRunner()
+
+    service_file = repo_with_violation / "src" / "pkg" / "service.py"
+
+    original_content = (
+        "import pkg.forbidden_module\n\n"
+        "def run():\n"
+        "    return pkg.forbidden_module.secret()\n"
+    )
+
+    service_file.write_text(original_content, encoding="utf-8")
+
+    # Preview the non-SAFE proposal
+    res = runner.invoke(
+        cli, ["--root", str(repo_with_violation), "fix", "--preview"]
+    )
+    assert res.exit_code == 0
+    assert "+    import pkg.forbidden_module" in res.output
+
+    # Attempt to apply the fix without explicit approval
+    res = runner.invoke(
+        cli, ["--root", str(repo_with_violation), "fix", "--apply", "-y"]
+    )
+
+    # Verify successful execution and safety gate activation
+    assert res.exit_code == 0
+    assert "Safety Gate" in res.output
+
+    # Verify that the non-SAFE fix was not applied
+    assert service_file.read_text(encoding="utf-8") == original_content
+
+
+@pytest.mark.parametrize("mode_flag", ["--apply", "--all"])
+def test_cli_non_interactive_applies_only_safe_from_mixed_plan(
+    repo_with_violation: Path, mode_flag: str
+) -> None:
+    from unittest.mock import Mock, patch
+
+    from buttress.remediation.models import (
+        FileEdit,
+        FixabilityStatus,
+        RemediationPlan,
+        RemediationProposal,
+        RemediationScope,
+        SafetyClassification,
+        VerificationStatus,
+    )
+
+    safe_prop = RemediationProposal(
+        proposal_id="p_safe",
+        finding_id="f_safe",
+        rule_id="r_safe",
+        rule_name="Safe Rule",
+        fixability=FixabilityStatus.AUTOMATIC,
+        safety=SafetyClassification.SAFE,
+        explanation="safe fix",
+        file_path="src/pkg/service.py",
+        edits=(FileEdit(Path("src/pkg/service.py"), 1, 0, 1, 1, "", "x"),),
+    )
+    unsafe_prop = RemediationProposal(
+        proposal_id="p_unsafe",
+        finding_id="f_unsafe",
+        rule_id="r_unsafe",
+        rule_name="Unsafe Rule",
+        fixability=FixabilityStatus.AUTOMATIC,
+        safety=SafetyClassification.POTENTIAL_BEHAVIORAL_CHANGE,
+        explanation="risky fix",
+        file_path="src/pkg/service.py",
+        edits=(FileEdit(Path("src/pkg/service.py"), 2, 0, 2, 1, "", "y"),),
+    )
+    plan = RemediationPlan(
+        plan_id="plan_mixed",
+        created_at=0.0,
+        scope=RemediationScope.PROJECT,
+        proposals=(safe_prop, unsafe_prop),
+        conflicts=(),
+    )
+    record = Mock(tx_id="tx_mixed", modified_files=("src/pkg/service.py",))
+    verif = Mock(status=VerificationStatus.SUCCESS, message="ok", new_violations=())
+
+    with (
+        patch("buttress.api.project.Project.evaluate_remediations", return_value=plan),
+        patch("buttress.api.project.Project.apply_remediations", return_value=(record, verif)) as mock_apply,
+    ):
+        res = CliRunner().invoke(cli, ["--root", str(repo_with_violation), "fix", mode_flag, "-y"])
+
+    assert res.exit_code == 0, res.output
+    assert "Safety Gate" in res.output
+    mock_apply.assert_called_once_with(plan=plan, proposal_ids=["p_safe"])
+
+
+def test_cli_apply_interactive_confirmation_allows_unsafe(repo_with_violation: Path) -> None:
+    service_file = repo_with_violation / "src" / "pkg" / "service.py"
+    original_content = (
+        "import pkg.forbidden_module\n\n"
+        "def run():\n"
+        "    return pkg.forbidden_module.secret()\n"
+    )
+    service_file.write_text(original_content, encoding="utf-8")
+
+    res = CliRunner().invoke(
+        cli,
+        ["--root", str(repo_with_violation), "fix", "--apply"],
+        input="y\n",
+    )
+    assert "Safety Gate" in res.output
+    assert "Transaction applied:" in res.output
+    assert "    import pkg.forbidden_module" in service_file.read_text(encoding="utf-8")
+    # Post-fix verification returns exit 1 because lazy import still triggers the forbidden contract
+    assert res.exit_code == 1

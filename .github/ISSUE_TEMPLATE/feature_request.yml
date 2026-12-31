@@ -1,0 +1,61 @@
+name: Feature Request
+description: Propose a new capability or workflow for Buttress.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Before proposing a new feature, check the [documentation](https://github.com/v3ravani/buttress/tree/main/docs) and consider starting a thread in [GitHub Discussions](https://github.com/v3ravani/buttress/discussions) for open-ended ideas.
+
+        Buttress stays offline-first, deterministic, and focused on minimal, maintainable solutions.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem being addressed
+      description: Describe the concrete pain point or gap you ran into.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed feature
+      description: Describe the feature you would like to see added.
+    validations:
+      required: true
+
+  - type: textarea
+    id: rationale
+    attributes:
+      label: Why it is needed
+      description: Who benefits and how does this fit existing Buttress workflows?
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+      description: Describe how users would interact with it (CLI command, config key, API endpoint, or UI view) and what output/result to expect.
+    validations:
+      required: true
+
+  - type: textarea
+    id: implementation
+    attributes:
+      label: Suggested implementation direction
+      description: Optional. Share relevant modules, existing helpers, or design ideas.
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Optional. Workarounds or simpler approaches you already evaluated.
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Related issues, examples from other tools, or constraints (e.g. Python 3.10+, Windows compatibility).

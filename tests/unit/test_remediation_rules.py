@@ -1522,3 +1522,66 @@ def test_lazy_import_wrapper_still_fixes_a_genuine_nested_use(tmp_path: Path, mo
     assert rule.can_remediate(finding, mock_context)
     proposal = rule.evaluate(finding, mock_context)
     assert proposal.fixability == FixabilityStatus.AUTOMATIC
+def test_module_level_multi_symbol_import_does_not_partially_remediate(
+    tmp_path: Path, mock_context
+) -> None:
+    file_unused_used = tmp_path / "a.py"
+    file_unused_used.write_text(
+        "from pkg.bad import Unused, Used\nprint(Used())\n",
+        encoding="utf-8",
+    )
+    f_remove = Finding(
+        id="ms_remove",
+        rule_name="r",
+        contract_type="forbidden",
+        severity=Severity.ERROR,
+        message="Forbidden import of pkg.bad",
+        location=SourceLocation(file_path=Path("a.py"), line=1, column=0),
+        import_chain=("a", "pkg.bad"),
+    )
+    remove_rule = RemoveUnusedForbiddenImportRule()
+    assert remove_rule.can_remediate(f_remove, mock_context) is False
+    remove_prop = remove_rule.evaluate(f_remove, mock_context)
+    assert remove_prop.fixability != FixabilityStatus.AUTOMATIC
+
+    file_tc_runtime = tmp_path / "b.py"
+    file_tc_runtime.write_text(
+        "from pkg.bad import TypeOnly, RuntimeVal\n"
+        "def fn(x: TypeOnly) -> int:\n"
+        "    return RuntimeVal()\n",
+        encoding="utf-8",
+    )
+    f_tc = Finding(
+        id="ms_tc",
+        rule_name="r",
+        contract_type="forbidden",
+        severity=Severity.ERROR,
+        message="Forbidden import of pkg.bad",
+        location=SourceLocation(file_path=Path("b.py"), line=1, column=0),
+        import_chain=("b", "pkg.bad"),
+    )
+    tc_rule = WrapTypeCheckingGuardRule()
+    assert tc_rule.can_remediate(f_tc, mock_context) is False
+    tc_prop = tc_rule.evaluate(f_tc, mock_context)
+    assert tc_prop.fixability != FixabilityStatus.AUTOMATIC
+
+    # Symbol sharing the forbidden module's leaf name must not trigger a partial edit
+    # on a module-level violation (neither via target_module leaf nor quoted '.bad').
+    file_same_leaf = tmp_path / "c.py"
+    file_same_leaf.write_text(
+        "from pkg.bad import bad, Used\nprint(Used())\n",
+        encoding="utf-8",
+    )
+    f_same_leaf = Finding(
+        id="ms_same_leaf",
+        rule_name="r",
+        contract_type="forbidden",
+        severity=Severity.ERROR,
+        message="Forbidden import of 'pkg.bad'",
+        location=SourceLocation(file_path=Path("c.py"), line=1, column=0),
+        import_chain=("c", "pkg.bad"),
+    )
+    assert remove_rule.can_remediate(f_same_leaf, mock_context) is False
+    same_leaf_prop = remove_rule.evaluate(f_same_leaf, mock_context)
+    assert same_leaf_prop.fixability == FixabilityStatus.MANUAL
+    assert not same_leaf_prop.edits
