@@ -1449,6 +1449,8 @@ class SourceCodeTransformer:
         target_line: int,
         old_module: str,
         new_module: str,
+        project_root: Optional[Path] = None,
+        symbol: Optional[str] = None,
     ) -> tuple[str, list[FileEdit]]:
         """Replace the imported module name with a designated alternative module."""
         result = SemanticImportTransformer.transform(
@@ -1457,6 +1459,8 @@ class SourceCodeTransformer:
             target_line=target_line,
             old_module=old_module,
             new_module=new_module,
+            symbol=symbol,
+            project_root=project_root,
             strict_match=False,
         )
         if result.fixability == FixabilityStatus.BLOCKED:
