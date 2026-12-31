@@ -34,11 +34,25 @@ class ModulePolicyDeprecationRule(BaseRemediationRule):
             return match.group(1)
         return None
 
+    @staticmethod
+    def _single_imported_symbol(source: str, line: int) -> Optional[str]:
+        """The imported name when the statement imports exactly one symbol, else None."""
+        try:
+            tree = ast.parse(source)
+        except SyntaxError:
+            return None
+        node = SourceCodeTransformer.find_import_node_at_line(tree, line)
+        if isinstance(node, ast.ImportFrom) and len(node.names) == 1:
+            return node.names[0].name
+        return None
+
     def can_remediate(self, finding: Finding, context: Any = None) -> bool:
         if not finding.location or not finding.location.file_path:
             return False
         replacement = self._extract_replacement(finding)
-        return replacement is not None and replacement != finding.target_module
+        if replacement is None or replacement == finding.target_module:
+            return False
+        return True
 
     def evaluate(self, finding: Finding, context: Any = None) -> RemediationProposal:
         full_path, source = self._get_file_and_source(finding, context)
@@ -85,6 +99,8 @@ class ModulePolicyDeprecationRule(BaseRemediationRule):
                 target_line=finding.location.line,
                 old_module=finding.target_module,
                 new_module=replacement,
+                project_root=getattr(context, "project_root", None),
+                symbol=self._single_imported_symbol(source, finding.location.line),
             )
         except Exception as exc:
             return RemediationProposal(
