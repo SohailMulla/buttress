@@ -1522,6 +1522,71 @@ def test_lazy_import_wrapper_still_fixes_a_genuine_nested_use(tmp_path: Path, mo
     assert rule.can_remediate(finding, mock_context)
     proposal = rule.evaluate(finding, mock_context)
     assert proposal.fixability == FixabilityStatus.AUTOMATIC
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from pkg import helper\n\ndef f(items):\n    return list(map(lambda helper: helper + 1, items))\n",
+        "from pkg import helper\n\ndef f(items):\n    return [helper.name for helper in items]\n",
+        "from pkg import helper\n\ndef f(val):\n    match val:\n        case helper:\n            return helper\n",
+        "from pkg import helper\n\ndef f():\n    global helper\n    helper = helper + 1\n",
+        "from pkg import helper\n\ndef f(helper):\n    def inner():\n        global helper\n        return helper\n    return inner\n",
+        "from pkg import helper\n\ndef f():\n    helper = 1\n    def inner():\n        nonlocal helper\n        return helper\n    return inner\n",
+    ],
+)
+def test_lazy_import_wrapper_scope_edge_cases_do_not_autofix(
+    tmp_path: Path, mock_context, source: str
+) -> None:
+    """Lambda/comprehension/match bindings shadow locally; global declarations stay manual."""
+    file_p = tmp_path / "pkg" / "mod.py"
+    file_p.parent.mkdir()
+    file_p.write_text(source, encoding="utf-8")
+
+    finding = Finding(
+        id="f_scope_edge",
+        rule_name="forbidden",
+        contract_type="forbidden",
+        severity=Severity.ERROR,
+        message="Forbidden import of pkg",
+        location=SourceLocation(file_path=Path("pkg/mod.py"), line=1, column=0),
+        import_chain=("pkg.mod", "pkg"),
+    )
+
+    rule = LazyImportWrapperRule()
+    assert not rule.can_remediate(finding, mock_context)
+    assert rule.evaluate(finding, mock_context).fixability == FixabilityStatus.MANUAL
+
+
+def test_lazy_import_wrapper_comprehension_target_does_not_hide_outer_use(
+    tmp_path: Path, mock_context
+) -> None:
+    """A comprehension loop variable must not shadow a genuine top-level import use in the function."""
+    file_p = tmp_path / "pkg" / "mod.py"
+    file_p.parent.mkdir()
+    file_p.write_text(
+        "from pkg import helper\n\n"
+        "def f(items):\n"
+        "    names = [helper.name for helper in items]\n"
+        "    return helper(names)\n",
+        encoding="utf-8",
+    )
+
+    finding = Finding(
+        id="f_comp_real",
+        rule_name="forbidden",
+        contract_type="forbidden",
+        severity=Severity.ERROR,
+        message="Forbidden import of pkg",
+        location=SourceLocation(file_path=Path("pkg/mod.py"), line=1, column=0),
+        import_chain=("pkg.mod", "pkg"),
+    )
+
+    rule = LazyImportWrapperRule()
+    assert rule.can_remediate(finding, mock_context)
+    assert rule.evaluate(finding, mock_context).fixability == FixabilityStatus.AUTOMATIC
+
+
 def test_module_level_multi_symbol_import_does_not_partially_remediate(
     tmp_path: Path, mock_context
 ) -> None:

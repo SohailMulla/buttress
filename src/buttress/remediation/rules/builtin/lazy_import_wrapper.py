@@ -18,11 +18,32 @@ from buttress.remediation.rules.base import BaseRemediationRule
 from buttress.remediation.transformer import SourceCodeTransformer
 
 
+def _collect_arg_names(args: ast.arguments) -> set[str]:
+    """Return all parameter names declared in a function or lambda signature."""
+    names = {a.arg for a in args.posonlyargs + args.args + args.kwonlyargs}
+    if args.vararg is not None:
+        names.add(args.vararg.arg)
+    if args.kwarg is not None:
+        names.add(args.kwarg.arg)
+    return names
+
+
+def _collect_target_names(target: ast.AST) -> set[str]:
+    """Return all names bound by an assignment/comprehension target expression."""
+    names: set[str] = set()
+    for sub in ast.walk(target):
+        if isinstance(sub, ast.Name) and isinstance(sub.ctx, ast.Store):
+            names.add(sub.id)
+    return names
+
+
 class _ScopeBindingCollector(ast.NodeVisitor):
     """Collects the names one function scope binds, without entering nested scopes."""
 
     def __init__(self) -> None:
         self.names: set[str] = set()
+        self.globals: set[str] = set()
+        self.nonlocals: set[str] = set()
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
         self.names.add(node.name)
@@ -35,6 +56,30 @@ class _ScopeBindingCollector(ast.NodeVisitor):
 
     def visit_Lambda(self, node: ast.Lambda) -> None:
         return
+
+    def _visit_comprehension(
+        self,
+        node: ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp,
+    ) -> None:
+        # Only the outermost generator iterable runs in the enclosing scope;
+        # loop targets are scoped to the comprehension, while walrus targets leak out.
+        if node.generators:
+            self.visit(node.generators[0].iter)
+        for sub in ast.walk(node):
+            if isinstance(sub, ast.NamedExpr) and isinstance(sub.target, ast.Name):
+                self.names.add(sub.target.id)
+
+    def visit_ListComp(self, node: ast.ListComp) -> None:
+        self._visit_comprehension(node)
+
+    def visit_SetComp(self, node: ast.SetComp) -> None:
+        self._visit_comprehension(node)
+
+    def visit_DictComp(self, node: ast.DictComp) -> None:
+        self._visit_comprehension(node)
+
+    def visit_GeneratorExp(self, node: ast.GeneratorExp) -> None:
+        self._visit_comprehension(node)
 
     def visit_Name(self, node: ast.Name) -> None:
         if isinstance(node.ctx, (ast.Store, ast.Del)):
@@ -55,12 +100,25 @@ class _ScopeBindingCollector(ast.NodeVisitor):
             self.names.add(node.name)
         self.generic_visit(node)
 
+    def visit_MatchAs(self, node: Any) -> None:
+        if getattr(node, "name", None):
+            self.names.add(node.name)
+        self.generic_visit(node)
+
+    def visit_MatchStar(self, node: Any) -> None:
+        if getattr(node, "name", None):
+            self.names.add(node.name)
+
+    def visit_MatchMapping(self, node: Any) -> None:
+        if getattr(node, "rest", None):
+            self.names.add(node.rest)
+        self.generic_visit(node)
+
     def visit_Global(self, node: ast.Global) -> None:
-        # "global x" means x still refers to the module-level name, so it is not a shadow.
-        return
+        self.globals.update(node.names)
 
     def visit_Nonlocal(self, node: ast.Nonlocal) -> None:
-        return
+        self.nonlocals.update(node.names)
 
 
 class FunctionUsageFinder(ast.NodeVisitor):
@@ -74,18 +132,16 @@ class FunctionUsageFinder(ast.NodeVisitor):
         self._scopes: list[set[str]] = []
 
     @staticmethod
-    def _bound_names(node: ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:
-        """Names this function binds: its parameters plus everything assigned in its body."""
-        args = node.args
-        names = {a.arg for a in args.posonlyargs + args.args + args.kwonlyargs}
-        if args.vararg is not None:
-            names.add(args.vararg.arg)
-        if args.kwarg is not None:
-            names.add(args.kwarg.arg)
+    def _collect_scope_bindings(
+        node: ast.FunctionDef | ast.AsyncFunctionDef,
+    ) -> tuple[set[str], set[str]]:
+        """Return (local_bound_names, explicit_global_names) for a function scope."""
+        names = _collect_arg_names(node.args)
         collector = _ScopeBindingCollector()
         for stmt in node.body:
             collector.visit(stmt)
-        return names | collector.names
+        local_names = (names | collector.names) - collector.globals - collector.nonlocals
+        return local_names, collector.globals
 
     def _is_shadowed(self) -> bool:
         return any(self.target_symbol in scope for scope in self._scopes)
@@ -108,15 +164,63 @@ class FunctionUsageFinder(ast.NodeVisitor):
             if arg.annotation:
                 self.visit(arg.annotation)
 
+        local_names, explicit_globals = self._collect_scope_bindings(node)
+        if self.target_symbol in explicit_globals:
+            # Never move a top-level import into a function declaring `global <symbol>`,
+            # which would cause a SyntaxError or alter module-level state semantics.
+            self.used_outside_functions = True
+
         prev = self.current_function
         self.current_function = node
-        self._scopes.append(self._bound_names(node))
+        self._scopes.append(local_names)
         try:
             for stmt in node.body:
                 self.visit(stmt)
         finally:
             self._scopes.pop()
             self.current_function = prev
+
+    def visit_Lambda(self, node: ast.Lambda) -> None:
+        for default in node.args.defaults + [d for d in node.args.kw_defaults if d]:
+            self.visit(default)
+        self._scopes.append(_collect_arg_names(node.args))
+        try:
+            self.visit(node.body)
+        finally:
+            self._scopes.pop()
+
+    def _visit_comprehension(
+        self,
+        node: ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp,
+    ) -> None:
+        pushed = 0
+        try:
+            for gen in node.generators:
+                self.visit(gen.iter)
+                self._scopes.append(_collect_target_names(gen.target))
+                pushed += 1
+                for if_clause in gen.ifs:
+                    self.visit(if_clause)
+            if isinstance(node, ast.DictComp):
+                self.visit(node.key)
+                self.visit(node.value)
+            else:
+                self.visit(node.elt)
+        finally:
+            for _ in range(pushed):
+                self._scopes.pop()
+
+    def visit_ListComp(self, node: ast.ListComp) -> None:
+        self._visit_comprehension(node)
+
+    def visit_SetComp(self, node: ast.SetComp) -> None:
+        self._visit_comprehension(node)
+
+    def visit_DictComp(self, node: ast.DictComp) -> None:
+        self._visit_comprehension(node)
+
+    def visit_GeneratorExp(self, node: ast.GeneratorExp) -> None:
+        self._visit_comprehension(node)
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
         self._visit_function(node)
