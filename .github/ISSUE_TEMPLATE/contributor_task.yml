@@ -1,0 +1,132 @@
+name: Good First Issue / Contributor Task
+description: Well-scoped contributor task suitable for newcomers or Winter of Code Social (WOCS 2026) participants.
+title: "[Task]: "
+labels: ["good first issue"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This template defines a clearly scoped task for external contributors, including **Winter of Code Social (WOCS 2026)** participants.
+
+        - Read [`CONTRIBUTING.md`](https://github.com/v3ravani/buttress/blob/main/CONTRIBUTING.md) before starting.
+        - Comment on the issue to request assignment and wait for maintainer approval before opening a PR.
+        - Maintainers assign the `wocs` label (when applicable), priority (`P1`/`P2`/`P3`), and final difficulty level (`level 1`/`level 2`/`level 3`).
+
+  - type: input
+    id: summary
+    attributes:
+      label: Task summary
+      description: Short, actionable title-style summary of what needs to be done.
+      placeholder: "e.g. Add regression tests for empty baseline diffs in test_server.py"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: affected_area
+    attributes:
+      label: Affected area
+      options:
+        - Analysis / Import extraction & resolution
+        - Dependency graph
+        - Contracts & rule evaluation
+        - Configuration / TOML / Migration
+        - Auto-remediation & transactions
+        - CLI
+        - REST API / HTTP server
+        - Web UI / Responsive layout / Accessibility
+        - Cache / Infrastructure
+        - Plugins & integrations
+        - Exporters / Reports
+        - Tests / CI
+        - Documentation
+    validations:
+      required: true
+
+  - type: textarea
+    id: background
+    attributes:
+      label: Background and context
+      description: Explain why this task matters and any context a newcomer needs.
+    validations:
+      required: true
+
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope of work
+      description: List what is in scope (and what should be left untouched).
+    validations:
+      required: true
+
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Expected outcome
+      description: Describe the observable result once this task is completed.
+    validations:
+      required: true
+
+  - type: textarea
+    id: files
+    attributes:
+      label: Relevant files or modules
+      description: Optional. Point contributors to the files, functions, or tests involved.
+      placeholder: |
+        - `src/buttress/...`
+        - `tests/unit/...`
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Specific checklist for reviewers and contributors.
+      placeholder: |
+        - [ ] Root issue is resolved cleanly
+        - [ ] No unrelated changes or regressions
+        - [ ] Relevant docs and `CHANGELOG.md` updated if needed
+    validations:
+      required: true
+
+  - type: textarea
+    id: testing
+    attributes:
+      label: Testing requirements
+      description: Specify the unit, integration, or Playwright E2E tests and checks expected.
+      placeholder: |
+        - Add focused regression test(s) in `tests/...`
+        - `uv run ruff check src tests`
+        - `uv run mypy src/buttress`
+        - `uv run pytest tests/unit -q`
+    validations:
+      required: true
+
+  - type: dropdown
+    id: difficulty
+    attributes:
+      label: Estimated difficulty
+      description: Suggested difficulty. Admins or mentors assign the final `level` label (and WOCS points).
+      options:
+        - "level 1 — Beginner (2 pts in WOCS)"
+        - "level 2 — Intermediate (5 pts in WOCS)"
+        - "level 3 — Advanced (11 pts in WOCS)"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: priority_suggestion
+    attributes:
+      label: Suggested priority
+      description: Optional. Maintainers assign the final `P1`/`P2`/`P3` label.
+      options:
+        - Not sure
+        - "P1 — Critical"
+        - "P2 — High / Medium"
+        - "P3 — Low"
+
+  - type: checkboxes
+    id: wocs_opt_in
+    attributes:
+      label: Program participation
+      description: Optional. Leave unchecked if this is not intended as a WOCS task.
+      options:
+        - label: Intended for Winter of Code Social (WOCS 2026) — maintainer can apply the `wocs` label.

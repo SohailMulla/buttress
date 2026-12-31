@@ -1,0 +1,111 @@
+name: Bug Report
+description: Report a bug, crash, incorrect analysis result, or broken CLI/UI behavior.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! Please search [existing issues](https://github.com/v3ravani/buttress/issues) first to avoid duplicates and include concrete reproduction steps so we can verify and fix it quickly.
+
+  - type: input
+    id: summary
+    attributes:
+      label: Bug summary
+      description: One-sentence description of what is broken.
+      placeholder: "e.g. buttress fix --apply -y applies non-SAFE proposals without prompting"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: affected_area
+    attributes:
+      label: Affected feature
+      description: Select the primary area where the bug occurs.
+      options:
+        - Analysis / Import extraction & resolution
+        - Dependency graph
+        - Contracts & rule evaluation
+        - Configuration / TOML / Migration
+        - Auto-remediation & transactions
+        - CLI
+        - REST API / HTTP server
+        - Web UI / Responsive layout
+        - Cache / SQLite
+        - Plugins & integrations (pytest, pre-commit, GitHub Actions, LSP)
+        - Exporters / Reports (JSON, SARIF, DOT, Mermaid)
+        - Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: priority_suggestion
+    attributes:
+      label: Impact / suggested priority
+      description: Optional. Maintainers assign the final priority label (`P1`, `P2`, or `P3`).
+      options:
+        - Not sure
+        - "P1 — Crash, data loss, security issue, or broken core safety/enforcement"
+        - "P2 — Incorrect analysis results, broken flag, or major UI/CLI bug"
+        - "P3 — Edge case, exporter issue, or minor UX polish"
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Exact commands, config snippets, or minimal Python script to reproduce the problem.
+      placeholder: |
+        1. Create a minimal project with `buttress.toml`...
+        2. Run `buttress check ...`
+        3. Observe the failure...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+      description: What should happen instead?
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behaviour
+      description: What actually happened?
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error messages and logs
+      description: Paste any relevant terminal output, stack traces, exit codes, HTTP responses, or browser console errors.
+      render: text
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Help us reproduce on the same setup.
+      placeholder: |
+        - OS: (e.g. Windows 11, Ubuntu 24.04, macOS 15)
+        - Python version: (e.g. 3.12.8)
+        - Buttress version / commit: (output of `buttress --version`)
+        - Config file: (`buttress.toml` or `pyproject.toml`)
+        - Browser (if UI issue): (e.g. Chrome 131)
+    validations:
+      required: true
+
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots or recordings
+      description: Optional. Drag and drop screenshots or short recordings (especially helpful for UI or responsive bugs).
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Related issues/PRs, suspected root cause, or workarounds.

@@ -1,0 +1,47 @@
+name: Documentation Issue
+description: Report inaccurate, missing, outdated, or contradictory documentation.
+title: "[Docs]: "
+labels: ["documentation"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Help keep Buttress documentation accurate and aligned with the implementation. Please link the exact file or heading when possible.
+
+  - type: input
+    id: doc_location
+    attributes:
+      label: Affected documentation file or URL
+      description: File path or section heading (e.g. `docs/api-reference.md`, `README.md`, `docs/cli.md`).
+      placeholder: "e.g. docs/api-reference.md (POST /api/v1/check)"
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Incorrect, missing, or outdated information
+      description: Quote or describe the inaccurate text, broken example, or missing detail.
+    validations:
+      required: true
+
+  - type: textarea
+    id: correction
+    attributes:
+      label: Expected correction
+      description: Describe what the documentation should say based on the actual code or CLI/API behavior.
+    validations:
+      required: true
+
+  - type: textarea
+    id: verification
+    attributes:
+      label: Steps to verify the correction
+      description: Optional. Command, test, or source file path that confirms the accurate behavior.
+      placeholder: "e.g. Check src/buttress/server/api/handlers.py or run `buttress check --help`"
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Related issues, PRs, or other docs with the same mismatch.

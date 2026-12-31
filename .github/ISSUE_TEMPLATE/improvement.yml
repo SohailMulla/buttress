@@ -1,0 +1,81 @@
+name: Improvement
+description: Suggest a focused improvement to existing functionality, UX, reliability, or performance.
+title: "[Improvement]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this template for improving existing Buttress features, error handling, usability, responsiveness, or test reliability (for broken behavior, please use the **Bug Report** template).
+
+  - type: dropdown
+    id: affected_components
+    attributes:
+      label: Affected components
+      description: Select all areas that apply.
+      multiple: true
+      options:
+        - Analysis / Discovery / Resolution
+        - Dependency graph
+        - Contracts & policies
+        - Configuration / TOML / Migration
+        - Auto-remediation & transactions
+        - CLI
+        - REST API / HTTP server
+        - Web UI / Responsive layout / Accessibility
+        - Cache / Infrastructure
+        - Plugins & integrations
+        - Exporters / Reports
+        - Tests / CI
+    validations:
+      required: true
+
+  - type: textarea
+    id: current
+    attributes:
+      label: Current implementation
+      description: Describe how the feature currently behaves (include file paths or command examples if known).
+    validations:
+      required: true
+
+  - type: textarea
+    id: limitation
+    attributes:
+      label: Identified limitation
+      description: What specific shortcoming, friction, or maintenance issue exists today?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed improvement
+      description: Outline the minimal, focused change that addresses the limitation.
+    validations:
+      required: true
+
+  - type: textarea
+    id: benefits
+    attributes:
+      label: Expected benefits
+      description: Explain the concrete impact for users or maintainers.
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: List verifiable conditions required to consider this improvement complete.
+      placeholder: |
+        - [ ] Behavior matches...
+        - [ ] Existing workflows remain backward compatible
+        - [ ] Regression/unit tests added
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Benchmarks, screenshots, or related issues/PRs.

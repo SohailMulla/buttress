@@ -83,13 +83,21 @@ buttress fix --list --include-stale
 buttress fix --scope file --file src/ecommerce/domain.py
 buttress fix --rule remove_unused_forbidden_import
 
-# Apply eligible automatic fixes atomically
+# Apply eligible automatic fixes with interactive review
 buttress fix --apply
+
+# Apply only SAFE eligible fixes without interactive approval
+buttress fix --apply -y
+buttress fix --all -y
 
 # Inspect ledger and roll back a specific transaction
 buttress fix --history
 buttress fix --undo tx_1700000000_ab12cd34
 ```
+The CLI safety gate applies to both `--apply` and `--all`.
+Non-SAFE proposals require explicit interactive approval.
+When `-y` or `--yes` is supplied, only eligible proposals
+classified as `safe` are applied.
 
 ### Web UI Workbench (`buttress show` -> Auto-Remediation)
 
