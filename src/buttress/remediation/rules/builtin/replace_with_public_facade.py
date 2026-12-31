@@ -77,6 +77,8 @@ class ReplaceWithPublicFacadeRule(BaseRemediationRule):
 
     def _unsafe_symbol_reason(self, finding: Finding, source: str, suggested: str, context: Any) -> Optional[str]:
         """Return why the rewrite would import a private or unexported symbol, or None when it is safe."""
+        if not finding.location:
+            return None
         try:
             tree = ast.parse(source)
         except SyntaxError:
