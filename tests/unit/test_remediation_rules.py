@@ -1434,3 +1434,91 @@ def test_lazy_import_wrapper_rejects_variadic_annotations(
             proposal = rule.evaluate(finding, mock_context)
             assert proposal.fixability == FixabilityStatus.MANUAL
             assert not proposal.edits
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from pkg import helper\n\ndef f(helper):\n    return helper + 1\n",
+        "from pkg import helper\n\ndef f(*helper):\n    return helper[0]\n",
+        "from pkg import helper\n\ndef f(**helper):\n    return helper['x']\n",
+        "from pkg import helper\n\ndef f():\n    helper = 2\n    return helper\n",
+        "from pkg import helper\n\ndef f():\n    from other import helper\n    return helper\n",
+        "from pkg import helper\n\ndef f():\n    try:\n        pass\n    except Exception as helper:\n        return helper\n",
+    ],
+)
+def test_lazy_import_wrapper_skips_shadowed_references(tmp_path: Path, mock_context, source: str):
+    """A reference bound by a parameter or a local name is not a use of the top-level import."""
+    file_p = tmp_path / "pkg" / "mod.py"
+    file_p.parent.mkdir()
+    file_p.write_text(source, encoding="utf-8")
+
+    finding = Finding(
+        id="f_shadow",
+        rule_name="forbidden",
+        contract_type="forbidden",
+        severity=Severity.ERROR,
+        message="Forbidden import of pkg",
+        location=SourceLocation(file_path=Path("pkg/mod.py"), line=1, column=0),
+        import_chain=("pkg.mod", "pkg"),
+    )
+
+    rule = LazyImportWrapperRule()
+    assert not rule.can_remediate(finding, mock_context)
+    assert rule.evaluate(finding, mock_context).fixability == FixabilityStatus.MANUAL
+
+
+def test_lazy_import_wrapper_shadowing_does_not_hide_a_real_use(tmp_path: Path, mock_context):
+    """An outer parameter shadowing the name also shadows it inside a nested function."""
+    file_p = tmp_path / "pkg" / "mod.py"
+    file_p.parent.mkdir()
+    file_p.write_text(
+        "from pkg import helper\n\n"
+        "def f(helper):\n"
+        "    def inner():\n"
+        "        return helper\n"
+        "    return inner\n",
+        encoding="utf-8",
+    )
+
+    finding = Finding(
+        id="f_nested_shadow",
+        rule_name="forbidden",
+        contract_type="forbidden",
+        severity=Severity.ERROR,
+        message="Forbidden import of pkg",
+        location=SourceLocation(file_path=Path("pkg/mod.py"), line=1, column=0),
+        import_chain=("pkg.mod", "pkg"),
+    )
+
+    rule = LazyImportWrapperRule()
+    assert not rule.can_remediate(finding, mock_context)
+
+
+def test_lazy_import_wrapper_still_fixes_a_genuine_nested_use(tmp_path: Path, mock_context):
+    """Without shadowing, a use inside a nested function is still deferred automatically."""
+    file_p = tmp_path / "pkg" / "mod.py"
+    file_p.parent.mkdir()
+    file_p.write_text(
+        "from pkg import helper\n\n"
+        "def f():\n"
+        "    def inner():\n"
+        "        return helper()\n"
+        "    return inner\n",
+        encoding="utf-8",
+    )
+
+    finding = Finding(
+        id="f_nested_real",
+        rule_name="forbidden",
+        contract_type="forbidden",
+        severity=Severity.ERROR,
+        message="Forbidden import of pkg",
+        location=SourceLocation(file_path=Path("pkg/mod.py"), line=1, column=0),
+        import_chain=("pkg.mod", "pkg"),
+    )
+
+    rule = LazyImportWrapperRule()
+    assert rule.can_remediate(finding, mock_context)
+    proposal = rule.evaluate(finding, mock_context)
+    assert proposal.fixability == FixabilityStatus.AUTOMATIC
