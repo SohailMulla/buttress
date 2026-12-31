@@ -18,6 +18,51 @@ from buttress.remediation.rules.base import BaseRemediationRule
 from buttress.remediation.transformer import SourceCodeTransformer
 
 
+class _ScopeBindingCollector(ast.NodeVisitor):
+    """Collects the names one function scope binds, without entering nested scopes."""
+
+    def __init__(self) -> None:
+        self.names: set[str] = set()
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+        self.names.add(node.name)
+
+    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
+        self.names.add(node.name)
+
+    def visit_ClassDef(self, node: ast.ClassDef) -> None:
+        self.names.add(node.name)
+
+    def visit_Lambda(self, node: ast.Lambda) -> None:
+        return
+
+    def visit_Name(self, node: ast.Name) -> None:
+        if isinstance(node.ctx, (ast.Store, ast.Del)):
+            self.names.add(node.id)
+
+    def visit_Import(self, node: ast.Import) -> None:
+        for alias in node.names:
+            self.names.add(alias.asname or alias.name.split(".")[0])
+
+    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
+        for alias in node.names:
+            if alias.name == "*":
+                continue
+            self.names.add(alias.asname or alias.name)
+
+    def visit_ExceptHandler(self, node: ast.ExceptHandler) -> None:
+        if node.name:
+            self.names.add(node.name)
+        self.generic_visit(node)
+
+    def visit_Global(self, node: ast.Global) -> None:
+        # "global x" means x still refers to the module-level name, so it is not a shadow.
+        return
+
+    def visit_Nonlocal(self, node: ast.Nonlocal) -> None:
+        return
+
+
 class FunctionUsageFinder(ast.NodeVisitor):
     """Finds all top-level functions or methods where a symbol is referenced."""
 
@@ -26,8 +71,26 @@ class FunctionUsageFinder(ast.NodeVisitor):
         self.current_function: Optional[ast.FunctionDef | ast.AsyncFunctionDef] = None
         self.functions_using_symbol: set[ast.FunctionDef | ast.AsyncFunctionDef] = set()
         self.used_outside_functions = False
+        self._scopes: list[set[str]] = []
 
-    def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+    @staticmethod
+    def _bound_names(node: ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:
+        """Names this function binds: its parameters plus everything assigned in its body."""
+        args = node.args
+        names = {a.arg for a in args.posonlyargs + args.args + args.kwonlyargs}
+        if args.vararg is not None:
+            names.add(args.vararg.arg)
+        if args.kwarg is not None:
+            names.add(args.kwarg.arg)
+        collector = _ScopeBindingCollector()
+        for stmt in node.body:
+            collector.visit(stmt)
+        return names | collector.names
+
+    def _is_shadowed(self) -> bool:
+        return any(self.target_symbol in scope for scope in self._scopes)
+
+    def _visit_function(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
         # Decorators, default arguments, and annotations execute at definition time (module import time)
         for dec in node.decorator_list:
             self.visit(dec)
@@ -47,42 +110,29 @@ class FunctionUsageFinder(ast.NodeVisitor):
 
         prev = self.current_function
         self.current_function = node
-        for stmt in node.body:
-            self.visit(stmt)
-        self.current_function = prev
+        self._scopes.append(self._bound_names(node))
+        try:
+            for stmt in node.body:
+                self.visit(stmt)
+        finally:
+            self._scopes.pop()
+            self.current_function = prev
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+        self._visit_function(node)
 
     def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
-        for dec in node.decorator_list:
-            self.visit(dec)
-        for default in node.args.defaults + [d for d in node.args.kw_defaults if d]:
-            self.visit(default)
-        if node.returns:
-            self.visit(node.returns)
-        args = node.args.posonlyargs + node.args.args + node.args.kwonlyargs
-        if node.args.vararg is not None:
-            args.append(node.args.vararg)
-        if node.args.kwarg is not None:
-            args.append(node.args.kwarg)
-
-        for arg in args:
-            if arg.annotation:
-                self.visit(arg.annotation)
-
-        prev = self.current_function
-        self.current_function = node
-        for stmt in node.body:
-            self.visit(stmt)
-        self.current_function = prev
+        self._visit_function(node)
 
     def visit_Name(self, node: ast.Name) -> None:
-        if node.id == self.target_symbol:
+        if node.id == self.target_symbol and not self._is_shadowed():
             if self.current_function:
                 self.functions_using_symbol.add(self.current_function)
             else:
                 self.used_outside_functions = True
 
     def visit_Attribute(self, node: ast.Attribute) -> None:
-        if isinstance(node.value, ast.Name) and node.value.id == self.target_symbol:
+        if isinstance(node.value, ast.Name) and node.value.id == self.target_symbol and not self._is_shadowed():
             if self.current_function:
                 self.functions_using_symbol.add(self.current_function)
             else:
