@@ -63,6 +63,39 @@ class ReplaceWithPublicFacadeRule(BaseRemediationRule):
                     return False
         return True
 
+    @staticmethod
+    def _single_imported_symbol(source: str, line: int) -> Optional[str]:
+        """The imported name when the statement imports exactly one symbol, else None."""
+        try:
+            tree = ast.parse(source)
+        except SyntaxError:
+            return None
+        node = SourceCodeTransformer.find_import_node_at_line(tree, line)
+        if isinstance(node, ast.ImportFrom) and len(node.names) == 1:
+            return node.names[0].name
+        return None
+
+    def _unsafe_symbol_reason(self, finding: Finding, source: str, suggested: str, context: Any) -> Optional[str]:
+        """Return why the rewrite would import a private or unexported symbol, or None when it is safe."""
+        try:
+            tree = ast.parse(source)
+        except SyntaxError:
+            return None
+        node = SourceCodeTransformer.find_import_node_at_line(tree, finding.location.line)
+        if not isinstance(node, ast.ImportFrom):
+            return None
+        for alias in node.names:
+            if alias.name.startswith("_"):
+                return (
+                    f"'{alias.name}' is private; importing it from '{suggested}' is not a safe automatic rewrite."
+                )
+            if not self._facade_exports_symbol(suggested, alias.name, context):
+                return (
+                    f"'{suggested}' does not declare '{alias.name}' as part of its public interface, "
+                    "so this rewrite needs a human decision."
+                )
+        return None
+
     def can_remediate(self, finding: Finding, context: Any = None) -> bool:
         if not finding.location or not finding.location.file_path:
             return False
@@ -82,6 +115,7 @@ class ReplaceWithPublicFacadeRule(BaseRemediationRule):
                             return False
             except SyntaxError:
                 return False
+
         return True
 
     def evaluate(self, finding: Finding, context: Any = None) -> RemediationProposal:
@@ -121,6 +155,17 @@ class ReplaceWithPublicFacadeRule(BaseRemediationRule):
                 explanation="No public interface alternative could be automatically deduced.",
             )
 
+        unsafe_reason = self._unsafe_symbol_reason(finding, source, suggested, context)
+        if unsafe_reason:
+            return RemediationProposal(
+                proposal_id=f"prop_{finding.id}",
+                finding_id=finding.id,
+                rule_id=self.rule_id,
+                rule_name=self.name,
+                fixability=FixabilityStatus.MANUAL,
+                explanation=unsafe_reason,
+            )
+
         rel_path = finding.location.file_path
         try:
             mod_content, edits = SourceCodeTransformer.replace_module_target(
@@ -129,6 +174,8 @@ class ReplaceWithPublicFacadeRule(BaseRemediationRule):
                 target_line=finding.location.line,
                 old_module=finding.target_module,
                 new_module=suggested,
+                project_root=getattr(context, "project_root", None),
+                symbol=self._single_imported_symbol(source, finding.location.line),
             )
         except Exception as exc:
             return RemediationProposal(
