@@ -1443,6 +1443,36 @@ class SourceCodeTransformer:
         return modified, edits
 
     @staticmethod
+    def verify_module_replacement_symbols(
+        *,
+        source: str,
+        target_line: int,
+        new_module: str,
+        project_root: Optional[Path],
+    ) -> Optional[str]:
+        """Verify every symbol imported by a `from` statement exists in `new_module` when present on disk."""
+        if not project_root:
+            return None
+        try:
+            tree = ast.parse(source)
+        except SyntaxError:
+            return None
+        node = SourceCodeTransformer.find_import_node_at_line(tree, target_line)
+        if not isinstance(node, ast.ImportFrom):
+            return None
+        for alias in node.names:
+            if alias.name == "*":
+                continue
+            ok, err = SemanticImportTransformer.verify_replacement(
+                project_root=project_root,
+                new_module=new_module,
+                symbol=alias.name,
+            )
+            if not ok:
+                return err or f"Symbol '{alias.name}' not found in replacement module '{new_module}'."
+        return None
+
+    @staticmethod
     def replace_module_target(
         file_path: Path,
         source: str,

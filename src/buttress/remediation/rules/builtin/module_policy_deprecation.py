@@ -34,24 +34,26 @@ class ModulePolicyDeprecationRule(BaseRemediationRule):
             return match.group(1)
         return None
 
-    @staticmethod
-    def _single_imported_symbol(source: str, line: int) -> Optional[str]:
-        """The imported name when the statement imports exactly one symbol, else None."""
-        try:
-            tree = ast.parse(source)
-        except SyntaxError:
-            return None
-        node = SourceCodeTransformer.find_import_node_at_line(tree, line)
-        if isinstance(node, ast.ImportFrom) and len(node.names) == 1:
-            return node.names[0].name
-        return None
-
     def can_remediate(self, finding: Finding, context: Any = None) -> bool:
         if not finding.location or not finding.location.file_path:
             return False
         replacement = self._extract_replacement(finding)
         if replacement is None or replacement == finding.target_module:
             return False
+        full_path, source = self._get_file_and_source(finding, context)
+        if full_path and source:
+            try:
+                ast.parse(source)
+            except SyntaxError:
+                return False
+            verify_err = SourceCodeTransformer.verify_module_replacement_symbols(
+                source=source,
+                target_line=finding.location.line,
+                new_module=replacement,
+                project_root=getattr(context, "project_root", None),
+            )
+            if verify_err is not None:
+                return False
         return True
 
     def evaluate(self, finding: Finding, context: Any = None) -> RemediationProposal:
@@ -91,6 +93,24 @@ class ModulePolicyDeprecationRule(BaseRemediationRule):
                 explanation="No successor module specified in deprecation policy guidance.",
             )
 
+        project_root = getattr(context, "project_root", None)
+        verify_err = SourceCodeTransformer.verify_module_replacement_symbols(
+            source=source,
+            target_line=finding.location.line,
+            new_module=replacement,
+            project_root=project_root,
+        )
+        if verify_err is not None:
+            return RemediationProposal(
+                proposal_id=f"prop_{finding.id}",
+                finding_id=finding.id,
+                rule_id=self.rule_id,
+                rule_name=self.name,
+                fixability=FixabilityStatus.BLOCKED,
+                explanation=f"Could not rewrite deprecated module target: {verify_err}",
+                blocked_reason=verify_err,
+            )
+
         rel_path = finding.location.file_path
         try:
             mod_content, edits = SourceCodeTransformer.replace_module_target(
@@ -99,8 +119,7 @@ class ModulePolicyDeprecationRule(BaseRemediationRule):
                 target_line=finding.location.line,
                 old_module=finding.target_module,
                 new_module=replacement,
-                project_root=getattr(context, "project_root", None),
-                symbol=self._single_imported_symbol(source, finding.location.line),
+                project_root=project_root,
             )
         except Exception as exc:
             return RemediationProposal(

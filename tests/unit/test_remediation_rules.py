@@ -1696,9 +1696,38 @@ def test_replace_with_public_facade_verifies_the_symbol_on_disk(tmp_path: Path, 
         import_chain=("a", "pkg._internal"),
     )
 
-    proposal = ReplaceWithPublicFacadeRule().evaluate(finding, mock_context)
+    rule = ReplaceWithPublicFacadeRule()
+    assert rule.can_remediate(finding, mock_context) is False
+    proposal = rule.evaluate(finding, mock_context)
     assert proposal.fixability != FixabilityStatus.AUTOMATIC
     assert "helper" in (proposal.explanation or "")
+
+
+def test_replace_with_public_facade_verifies_all_multi_import_symbols(tmp_path: Path, mock_context):
+    """Multi-symbol imports must also block when any symbol is missing from the facade on disk."""
+    file_p = tmp_path / "a.py"
+    file_p.write_text("from pkg._internal import good, missing\n", encoding="utf-8")
+    facade = tmp_path / "pkg"
+    facade.mkdir()
+    (facade / "__init__.py").write_text("", encoding="utf-8")
+    (facade / "public.py").write_text("good = 1\n", encoding="utf-8")
+
+    finding = Finding(
+        id="rf_multi_symbol",
+        rule_name="public_api",
+        contract_type="public_interface",
+        severity=Severity.ERROR,
+        message="Unexposed",
+        guidance="Import from 'pkg.public' instead.",
+        location=SourceLocation(file_path=Path("a.py"), line=1, column=0),
+        import_chain=("a", "pkg._internal"),
+    )
+
+    rule = ReplaceWithPublicFacadeRule()
+    assert rule.can_remediate(finding, mock_context) is False
+    proposal = rule.evaluate(finding, mock_context)
+    assert proposal.fixability == FixabilityStatus.BLOCKED
+    assert "missing" in (proposal.explanation or "")
 
 
 def test_module_policy_deprecation_verifies_the_symbol_on_disk(tmp_path: Path, mock_context):
@@ -1719,6 +1748,8 @@ def test_module_policy_deprecation_verifies_the_symbol_on_disk(tmp_path: Path, m
         import_chain=("a", "old_pkg"),
     )
 
-    proposal = ModulePolicyDeprecationRule().evaluate(finding, mock_context)
+    rule = ModulePolicyDeprecationRule()
+    assert rule.can_remediate(finding, mock_context) is False
+    proposal = rule.evaluate(finding, mock_context)
     assert proposal.fixability != FixabilityStatus.AUTOMATIC
     assert "thing" in (proposal.explanation or "")
